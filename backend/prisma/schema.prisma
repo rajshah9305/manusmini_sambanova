@@ -1,0 +1,338 @@
+// schema.prisma - ManusMini Database Schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// User Management
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  password  String
+  name      String?
+  role      Role     @default(USER)
+  avatar    String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationships
+  sessions       Session[]
+  messages       Message[]
+  files          File[]
+  documents      Document[]
+  codeExecutions CodeExecution[]
+  apiKeys        ApiKey[]
+  notifications  Notification[]
+
+  @@index([email])
+  @@index([createdAt])
+  @@map("users")
+}
+
+enum Role {
+  USER
+  ADMIN
+  MODERATOR
+}
+
+// API Key Management
+model ApiKey {
+  id          String   @id @default(cuid())
+  name        String
+  service     String   // 'sambanova', 'serper', etc.
+  keyHash     String   // Encrypted API key
+  isActive    Boolean  @default(true)
+  lastUsed    DateTime?
+  
+  // Timestamps
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relationships
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("api_keys")
+}
+
+// Session Management
+model Session {
+  id       String   @id @default(cuid())
+  name     String
+  features String[] // JSON array of enabled features
+  metadata Json?    // Additional session data
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationships
+  userId   String
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+  tasks    Task[]
+
+  @@index([userId, updatedAt])
+  @@map("sessions")
+}
+
+// Message Management
+model Message {
+  id            String   @id @default(cuid())
+  content       String
+  role          String   // 'user' | 'assistant' | 'system'
+  enhanced      Boolean  @default(false)
+  attachedFiles String[] // Array of file IDs
+  metadata      Json?    // Additional message data
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relationships
+  sessionId String
+  session   Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@index([userId, createdAt])
+  @@map("messages")
+}
+
+// File Processing
+model File {
+  id            String   @id @default(cuid())
+  originalName  String
+  fileName      String   // Stored filename
+  fileType      String   // .pdf, .xlsx, etc.
+  size          Int      // File size in bytes
+  summary       String   // AI-generated summary
+  processedData Json     // Processed file content
+  tags          String[] // User-defined tags
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relationships
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([fileType])
+  @@map("files")
+}
+
+// Document Generation
+model Document {
+  id       String @id @default(cuid())
+  type     String // 'pdf', 'excel', 'word'
+  fileName String
+  content  String // Title or description
+  data     Bytes  // Generated document binary data
+  metadata Json?  // Additional document properties
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relationships
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("documents")
+}
+
+// Task Management and History
+model Task {
+  id          String     @id @default(cuid())
+  name        String
+  description String?
+  type        TaskType
+  status      TaskStatus @default(PENDING)
+  priority    Priority   @default(MEDIUM)
+  
+  // Task execution data
+  plan        Json?      // Execution plan
+  progress    Int        @default(0) // 0-100
+  results     Json?      // Task results
+  error       String?    // Error message if failed
+  
+  // Timestamps
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  // Relationships
+  sessionId String
+  session   Session    @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  userId    String
+  steps     TaskStep[]
+
+  @@map("tasks")
+}
+
+enum TaskType {
+  RESEARCH
+  ANALYSIS
+  CREATION
+  AUTOMATION
+  FILE_PROCESSING
+  CODE_EXECUTION
+}
+
+enum TaskStatus {
+  PENDING
+  EXECUTING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum Priority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+// Task Step Management
+model TaskStep {
+  id          String     @id @default(cuid())
+  stepNumber  Int
+  name        String
+  description String
+  status      TaskStatus @default(PENDING)
+  agent       String?    // Agent responsible for this step
+  tool        String?    // Tool used
+  input       Json?      // Step input data
+  output      Json?      // Step output data
+  error       String?    // Error message if failed
+  
+  // Timestamps
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  startedAt   DateTime?
+  completedAt DateTime?
+
+  // Relationships
+  taskId String
+  task   Task   @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@map("task_steps")
+}
+
+// Code Execution History
+model CodeExecution {
+  id       String @id @default(cuid())
+  code     String
+  language String
+  result   Json   // Execution result
+  success  Boolean
+  error    String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relationships
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("code_executions")
+}
+
+// System Analytics and Monitoring
+model SystemLog {
+  id        String   @id @default(cuid())
+  level     LogLevel
+  message   String
+  metadata  Json?
+  userId    String?
+  sessionId String?
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  @@map("system_logs")
+}
+
+enum LogLevel {
+  INFO
+  WARNING
+  ERROR
+  DEBUG
+}
+
+// Usage Analytics
+model UsageStats {
+  id                String   @id @default(cuid())
+  date              DateTime @db.Date
+  totalSessions     Int      @default(0)
+  totalMessages     Int      @default(0)
+  totalFiles        Int      @default(0)
+  totalDocuments    Int      @default(0)
+  totalCodeExecs    Int      @default(0)
+  activeUsers       Int      @default(0)
+  
+  // API usage
+  sambaNovaTokens   Int      @default(0)
+  serperSearches    Int      @default(0)
+  
+  // Performance metrics
+  avgResponseTime   Float?
+  errorRate         Float?
+
+  @@unique([date])
+  @@map("usage_stats")
+}
+
+// Feature Flags and Configuration
+model FeatureFlag {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  description String?
+  enabled     Boolean @default(false)
+  config      Json?   // Additional configuration
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("feature_flags")
+}
+
+// Notifications and Alerts
+model Notification {
+  id      String           @id @default(cuid())
+  title   String
+  message String
+  type    NotificationType
+  read    Boolean          @default(false)
+  
+  // Timestamps
+  createdAt DateTime @default(now())
+
+  // Relationships
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notifications")
+}
+
+enum NotificationType {
+  INFO
+  SUCCESS
+  WARNING
+  ERROR
+  TASK_COMPLETED
+  FILE_PROCESSED
+  DOCUMENT_READY
+}
